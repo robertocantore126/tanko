@@ -34,6 +34,7 @@ const imageAsks = [];
 let pops = 0;
 const asks = {};
 let bad = true;
+let gone = ''; // what became of /gone/...: '', 'error' or 'front'
 createServer((q, s) => {
   const u = new URL(q.url, 'http://127.0.0.1:5282');
   const passed = /passed=1/.test(q.headers.cookie || '');
@@ -49,7 +50,11 @@ createServer((q, s) => {
     if (!ok) s.statusCode = 403;
     return s.end(`<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1200"><rect width="800" height="1200" fill="#cde"/><text x="60" y="300" font-size="120">${u.pathname}</text></svg>`);
   }
+  if (u.pathname === '/') return s.end('<title>Fake site</title><img src="/img/open/9/1.svg"><img src="/img/open/9/2.svg"><a href="/about">About</a>');
   const kind = u.pathname.split('/')[1];
+  if (kind === 'gone' && gone === 'error') { s.statusCode = 404; return s.end('<title>Not found</title>'); }
+  if (kind === 'gone' && gone === 'front') { s.statusCode = 302; s.setHeader('location', '/'); return s.end(); }
+  if (kind === 'gone') return s.end(`<title>Read Manga Online</title><div class="pages">${[1, 2, 3, 4].map((i) => `<img src="/img/open/${i}.svg">`).join('')}</div>`);
   const n = Number(/chapter-(\d)/.exec(u.pathname)?.[1] || 1);
   if (kind === 'guard' && !passed) {
     s.statusCode = 403;
@@ -170,6 +175,24 @@ try {
   await open('http://127.0.0.1:5282/open-bad/story/chapter-1/');
   await until(t, `document.querySelector('.page.ready')`); await wait(800); await at('#/'); await wait(600);
   is('opened again, it goes on from there', await place(), { said: 'Story chapter 1, page 1 of 4', go: 'Continue' });
+
+  const lost = 'http://127.0.0.1:5282/gone/blue-fox-chapter-7/';
+  const kept = () => run(t, `({ name: document.querySelector('.kept h2')?.textContent, at: document.querySelector('.kept p')?.textContent, web: decodeURIComponent(document.querySelector('.kept a[target]')?.href || '').split('q=')[1], dex: document.querySelector('.kept .primary')?.textContent })`);
+  const wanted = { name: 'Blue fox', at: 'You were at: Blue fox chapter 7, page 3 of 4', web: 'Blue fox chapter 7 manga', dex: 'Search MangaDex' };
+  await at('#/'); await wait(300); await open(lost);
+  await until(t, `document.querySelector('.page.ready img')?.src.includes('/img/open/1')`); await key('ArrowLeft'); await wait(300);
+  await run(t, `(() => { const s = document.querySelector('.lower input'); s.value = 2; s.dispatchEvent(new Event('input')); return 1; })()`); await wait(900);
+  await at('#/'); await wait(600);
+  is('a site with the same title everywhere: the address gives the name', await run(t, `[document.querySelector('.row .title').textContent, document.querySelector('.place').textContent]`), ['Blue fox', 'Blue fox chapter 7, page 3 of 4']);
+  for (const how of ['error', 'front']) {
+    gone = how;
+    await at('#/'); await wait(300); await open(lost);
+    await until(t, `!!document.querySelector('.failed h1')`);
+    is(`gone (${how}): it still says where you were`, await kept(), wanted);
+  }
+  await picture(t, 'gone');
+  await at('#/'); await wait(500);
+  is('and home still lists it', await run(t, `document.querySelector('.place').textContent`), 'Blue fox chapter 7, page 3 of 4');
 
   await open('http://127.0.0.1:59999/x/');
   is('a site that is not there', [await until(t, `!!document.querySelector('.failed h1')`), await run(t, `document.querySelector('.failed h1').textContent`)], [true, 'The site could not be reached.']);

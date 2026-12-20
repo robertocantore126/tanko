@@ -3,6 +3,7 @@ import { holes } from './core/check.js';
 import { hostOf } from './core/rules.js';
 import { net } from './net.js';
 import { leftAtEnd, store, save, backup, restore } from './store.js';
+import { chapterName, known, mangaName } from './place.js';
 import { h, toast } from './dom.js';
 import { openReader } from './reader.js';
 import { fixView } from './fix.js';
@@ -122,6 +123,14 @@ function star(s, after) {
     onclick: () => { favorite(s, !on); after(); } }, on ? '★' : '☆');
 }
 
+// In words: "Ch. 1, page 27 of 43".
+function placeText(s) {
+  const p = store.progress[s.chapter];
+  if (!s.chapter) return 'Not started';
+  if (!p) return chapterName(s);
+  return leftAtEnd(p) ? `Finished ${chapterName(s)}` : `${chapterName(s)}, page ${p.page + 1} of ${p.total}`;
+}
+
 // One manga on the home screen. `s` says where it was left; a favorite also knows its chapters.
 function readingRow(s) {
   const saved = store.library[s.url];
@@ -131,17 +140,15 @@ function readingRow(s) {
   const next = s.next || chapters[at + 1 || chapters.length]?.url;
   const over = leftAtEnd(p);
   const onward = over && next;
-  const place = !s.chapter ? 'Not started'
-    : !p ? s.chapterTitle
-      : onward ? `Finished ${s.chapterTitle}`
-        : over ? `${s.chapterTitle}, finished` : `${s.chapterTitle}, page ${p.page + 1} of ${p.total}`;
+  const place = placeText(s);
+  const name = mangaName(s);
   const link = (!s.hasSeries && s.chapter) || s.url;
   const go = s.chapter ? linkTo(onward ? next : s.chapter, 'chapter') : linkTo(s.url, 'series');
   const read = chapters.filter((c) => store.progress[c.url]?.done).length;
   return h('li.row',
-    h('a.thumb', { href: go, tabIndex: -1, 'aria-hidden': 'true' }, coverArt(s.title, s.cover, s.chapter || s.url, s.policy)),
+    h('a.thumb', { href: go, tabIndex: -1, 'aria-hidden': 'true' }, coverArt(name, s.cover, s.chapter || s.url, s.policy)),
     h('.where',
-      h('.named', h('a.title', { href: go }, s.title), star(s, () => {
+      h('.named', h('a.title', { href: go }, name), star(s, () => {
         home();
         // Its chapters, so new ones can be noticed later.
         if (store.library[s.url] && s.hasSeries && !chapters.length) {
@@ -356,10 +363,28 @@ function browseView(r) {
     switcher(r));
 }
 
+// The site may be gone, but what was being read there is not: enough to find it elsewhere.
+function whereYouWere(url) {
+  const found = known(url);
+  if (!found) return null;
+  const s = placeOf(found);
+  const name = mangaName(s);
+  const wanted = url !== s.chapter && url !== s.url && chapterName({ ...s, chapter: url, chapterTitle: '' });
+  const looked = (wanted && /\d/.test(wanted) ? wanted : s.chapter ? chapterName(s) : '').match(/\d+(?:\.\d+)?/)?.[0];
+  return h('.kept',
+    h('h2', name),
+    h('p', store.progress[s.chapter] ? `You were at: ${placeText(s)}` : placeText(s)),
+    wanted && h('p', `You were opening: ${wanted}`),
+    h('.actions',
+      s.site !== 'MangaDex' && h('a.primary', { href: linkTo(searchUrl({ action: 'https://mangadex.org/search', param: 'q' }, name), 'browse') }, 'Search MangaDex'),
+      h('a', { href: `https://duckduckgo.com/?q=${encodeURIComponent([name, looked && `chapter ${looked}`, 'manga'].filter(Boolean).join(' '))}`, target: '_blank', rel: 'noreferrer' }, 'Search the web')));
+}
+
 function failedView(url, e) {
+  const kept = whereYouWere(url);
   view.replaceChildren(h('section.failed',
-    h('h1', e.message), e.hint && h('p', e.hint),
-    h('.actions', !e.blocked && h('a.primary', { href: linkTo(url, 'fix') }, 'Fix this site'),
+    h('h1', e.message), e.hint && h('p', e.hint), kept,
+    h('.actions', !e.blocked && h(kept ? 'a' : 'a.primary', { href: linkTo(url, 'fix') }, 'Fix this site'),
       h('button', { onclick: go }, 'Try again'),
       h('a', { href: url, target: '_blank', rel: 'noreferrer' }, 'Open the original page'))));
 }
@@ -406,6 +431,12 @@ async function go() {
       throw Object.assign(new Error('No pages found at this address.'), {
         hint: 'It may be a paid or locked chapter, or a kind of reader Tanko does not understand yet.',
       });
+    }
+    if (known(url)) {
+      // Sites that drop a page often send everyone to their front page instead.
+      const front = (u) => new URL(u).pathname === '/' && !new URL(u).search;
+      const gone = (front(r.url) && !front(url)) || (r.kind === 'series' && !r.chapters.length) || (as !== 'open' && r.kind === 'browse' && !r.cards.length);
+      if (gone) throw Object.assign(new Error('This page is no longer on the site.'), { hint: 'It sent Tanko somewhere else, or shows nothing to read.' });
     }
     rememberSite(r);
     closeReader();

@@ -95,6 +95,8 @@ section { display: grid; gap: 1.1rem; min-width: 0; }
 .chapters a:hover { background: var(--raised); }
 .chapters .note { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chapters .done { color: var(--soft); }
+.kept { display: grid; gap: .6rem; border: 1px solid var(--line); border-radius: 8px; padding: 1.2rem; }
+.kept .actions { margin-top: .4rem; }
 .loading, .failed { padding: 14vh 0; max-width: 60ch; }
 
 /* Reader */
