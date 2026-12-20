@@ -34,11 +34,15 @@ export function save() {
 // Two tabs open at once: take the other tab's changes instead of overwriting them.
 addEventListener('storage', (e) => { if (e.key === KEY) Object.assign(store, read()); });
 
-export function setProgress(url, page, total) {
+// `seen`: the page was really on screen, not only its empty place.
+export function setProgress(url, page, total, seen = true) {
   const old = store.progress[url];
-  store.progress[url] = { page, total, done: old?.done || page >= total - 1, at: Date.now() };
+  store.progress[url] = { page, total, done: old?.done || (seen && page >= total - 1), at: Date.now() };
   save();
 }
+
+// Left at the end? A chapter that was read once and opened again is not.
+export const leftAtEnd = (p) => !!p?.done && p.page >= p.total - 1;
 
 export const backup = () => JSON.stringify(store, null, 1);
 

@@ -32,12 +32,17 @@ createServer(async (q, s) => {
 // A site on another address. Images need the right "Referer" and the cookie of the check.
 const imageAsks = [];
 let pops = 0;
+const asks = {};
+let bad = true;
 createServer((q, s) => {
   const u = new URL(q.url, 'http://127.0.0.1:5282');
   const passed = /passed=1/.test(q.headers.cookie || '');
   s.setHeader('content-type', 'text/html');
   if (u.pathname === '/pop') { pops++; return s.end('advert'); }
   if (u.pathname.startsWith('/img/')) {
+    // A bad connection: page 2 comes the second time, the last page never.
+    const times = (asks[u.pathname] = (asks[u.pathname] || 0) + 1);
+    if (u.pathname === '/img/open-bad/1/2.svg' && times === 1 || u.pathname === '/img/open-bad/1/4.svg' && bad) { s.statusCode = 404; return s.end(); }
     const ok = (q.headers.referer || '').startsWith('http://127.0.0.1:5282/') && (passed || u.pathname.startsWith('/img/open'));
     imageAsks.push([q.url, q.headers.referer, ok]);
     s.setHeader('content-type', 'image/svg+xml');
@@ -147,6 +152,25 @@ try {
   await run(t, `([...document.querySelectorAll('button')].find((b) => b.textContent === 'Next').click(), 1)`);
   is('the next chapter needs no new check', [await until(t, `document.querySelector('.page.ready img')?.src.includes('/img/guard/2/')`), await run(t, `!!document.querySelector('.frontbar:not([hidden])')`)], [true, false]);
 
+  const place = () => run(t, `({ said: document.querySelector('.place')?.textContent, go: document.querySelector('.where .primary')?.textContent })`);
+  const key = (k, n = 1) => run(t, `(() => { for (let i = 0; i < ${n}; i++) document.dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true })); return 1; })()`);
+  await at('#/'); await wait(300);
+  await open('http://127.0.0.1:5282/open-bad/story/chapter-1/');
+  await until(t, `document.querySelector('.page.ready img')?.src.includes('/img/open-bad/1/')`);
+  is('a page that failed once is asked for again', [await until(t, `document.querySelectorAll('.page.ready').length === 3`, 6000), asks['/img/open-bad/1/2.svg']], [true, 2]);
+  await key('End'); await wait(3500);
+  is('a page that never comes says so', await run(t, `document.querySelectorAll('.broken').length`), 1);
+  await at('#/'); await wait(600);
+  is('skipping to a last page that was never seen does not finish the chapter', await place(), { said: 'Story chapter 1, page 4 of 4', go: 'Continue' });
+  bad = false;
+  await run(t, `(document.querySelector('.where .primary').click(), 1)`);
+  await until(t, `document.querySelector('.page.ready')`); await key('End'); await until(t, `document.querySelectorAll('.page.ready').length === 4`); await wait(800);
+  await at('#/'); await wait(600);
+  is('seeing it does', (await place()).go, 'Next chapter');
+  await open('http://127.0.0.1:5282/open-bad/story/chapter-1/');
+  await until(t, `document.querySelector('.page.ready')`); await wait(800); await at('#/'); await wait(600);
+  is('opened again, it goes on from there', await place(), { said: 'Story chapter 1, page 1 of 4', go: 'Continue' });
+
   await open('http://127.0.0.1:59999/x/');
   is('a site that is not there', [await until(t, `!!document.querySelector('.failed h1')`), await run(t, `document.querySelector('.failed h1').textContent`)], [true, 'The site could not be reached.']);
 
@@ -176,6 +200,7 @@ try {
     if (await run(t, `!!document.querySelector('.chapters')`)) {
       await run(t, `([...document.querySelectorAll('.chapters li a')].at(-1).click(), 1)`); await wait(300);
       console.log('     first chapter', await until(t, `document.querySelectorAll('.page.ready').length >= 1`, 45000), JSON.stringify(await run(t, reader)));
+      console.log('     image address', await run(t, `document.querySelector('.page.ready img').src.replace(/[0-9a-f]{20,}/g, '#').slice(0, 120)`));
       await wait(2500); await picture(t, `real${n}b`);
     }
   }

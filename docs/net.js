@@ -180,6 +180,8 @@ function img(url, from, policy) {
   if (!/^https?:/.test(url)) return url;
   if (isMangaDex(url)) {
     if (!web) return `http://mangadex.localhost/${encodeURIComponent(url)}`;
+    // Its page servers want nothing special and refuse an address with anything added.
+    if (/\.network$/.test(new URL(url).hostname)) return url;
     policy = 'no-referrer';
   }
   const u = clean(url);

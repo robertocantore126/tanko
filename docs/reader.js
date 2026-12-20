@@ -101,6 +101,8 @@ export function openReader(root, chapter, { open, exit, foundNext, fix, trust, r
     page.img = h('img', { alt: '' });
     page.box.append(page.img);
     if (p.w && p.h) page.box.style.aspectRatio = `${p.w} / ${p.h}`;
+    // The same address: some servers refuse one with anything added.
+    const again = () => { page.img.removeAttribute('src'); page.load(); };
     page.load = () => { if (!page.img.src) page.img.src = net.img(page.src, chapter.url, page.policy); };
     on(page.img, 'load', () => {
       page.w = page.img.naturalWidth;
@@ -111,13 +113,16 @@ export function openReader(root, chapter, { open, exit, foundNext, fix, trust, r
       if (page.w < 130 && page.h < 130) return drop(page);
       if (mode.layout === 'double' && !atEnd) draw();
       if (fromCorner) corner();
+      if (pages[spread(current).at(-1)] === page) tell();
     });
     on(page.img, 'error', () => {
       if (page.box.querySelector('.broken')) return;
+      // Phones lose a request now and then: ask once more before saying so.
+      if (!page.again) { page.again = true; setTimeout(again, 1200); return; }
       page.box.append(h('.broken', h('p', 'This page did not load.'), h('button', {
         onclick: () => {
           page.box.querySelector('.broken').remove();
-          page.img.src = `${net.img(page.src, chapter.url, page.policy)}&retry=${Date.now()}`;
+          again();
         },
       }, 'Try again'), h('a', { href: chapter.url, target: '_blank', rel: 'noreferrer' }, 'See if it loads on the site')));
     });
@@ -204,7 +209,7 @@ export function openReader(root, chapter, { open, exit, foundNext, fix, trust, r
     slider.value = current;
     count.textContent = `${last === current ? current + 1 : `${current + 1}–${last + 1}`} / ${pages.length}${complete ? '' : '+'}`;
     // While pages are still being found, the last one is not known yet.
-    if (pages.length) setProgress(chapter.url, last, complete ? pages.length : pages.length + 1);
+    if (pages.length) setProgress(chapter.url, last, complete ? pages.length : pages.length + 1, pages[last].box.classList.contains('ready'));
   }
 
   function jump(i) {

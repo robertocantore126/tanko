@@ -2,7 +2,7 @@ import { load, toAddress, searchUrl, verify } from './core/sources.js';
 import { holes } from './core/check.js';
 import { hostOf } from './core/rules.js';
 import { net } from './net.js';
-import { store, save, backup, restore } from './store.js';
+import { leftAtEnd, store, save, backup, restore } from './store.js';
 import { h, toast } from './dom.js';
 import { openReader } from './reader.js';
 import { fixView } from './fix.js';
@@ -50,7 +50,7 @@ function resumePoint(chapters) {
   let last = -1;
   chapters.forEach((c, i) => { if (at(c) && (last < 0 || at(c) > at(chapters[last]))) last = i; });
   if (last < 0) return chapters[0] && { chapter: chapters[0], label: 'Start reading' };
-  const { done } = store.progress[chapters[last].url];
+  const done = leftAtEnd(store.progress[chapters[last].url]);
   if (done && !chapters[last + 1]) return { chapter: chapters[last], label: 'Read again' };
   return { chapter: chapters[done ? last + 1 : last], label: 'Continue' };
 }
@@ -129,11 +129,12 @@ function readingRow(s) {
   const p = store.progress[s.chapter];
   const at = chapters.findIndex((c) => c.url === s.chapter);
   const next = s.next || chapters[at + 1 || chapters.length]?.url;
-  const onward = p?.done && next;
+  const over = leftAtEnd(p);
+  const onward = over && next;
   const place = !s.chapter ? 'Not started'
     : !p ? s.chapterTitle
       : onward ? `Finished ${s.chapterTitle}`
-        : p.done ? `${s.chapterTitle}, finished` : `${s.chapterTitle}, page ${p.page + 1} of ${p.total}`;
+        : over ? `${s.chapterTitle}, finished` : `${s.chapterTitle}, page ${p.page + 1} of ${p.total}`;
   const link = (!s.hasSeries && s.chapter) || s.url;
   const go = s.chapter ? linkTo(onward ? next : s.chapter, 'chapter') : linkTo(s.url, 'series');
   const read = chapters.filter((c) => store.progress[c.url]?.done).length;
@@ -151,7 +152,7 @@ function readingRow(s) {
       chapters.length > 1 && h('span.note', `${read} of ${chapters.length} chapters read`),
       h('a.note', { href: link, target: '_blank', rel: 'noreferrer', title: link }, link.replace(/^https?:\/\/(www\.)?/, '')),
       h('.actions',
-        h('a.primary', { href: go }, onward ? 'Next chapter' : p?.done ? 'Read again' : p || store.reading[s.url] ? 'Continue' : 'Start reading'),
+        h('a.primary', { href: go }, onward ? 'Next chapter' : over ? 'Read again' : p || store.reading[s.url] ? 'Continue' : 'Start reading'),
         s.hasSeries && h('a', { href: linkTo(s.url, 'series') }, 'Chapters'),
         !saved && h('button.quiet', {
           'aria-label': `Remove ${s.title} from this list`,
