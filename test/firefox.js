@@ -1,5 +1,7 @@
 // node build.js test && node test/firefox.js <empty folder> [address of a real chapter or series]...
 // Real Firefox with its own profile, with the extension, against made-up sites.
+// TANKO_LIVE=1 takes the published website and the real extension, and only opens the addresses.
+const live = !!process.env.TANKO_LIVE;
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -105,12 +107,16 @@ const until = async (context, test, ms = 25000) => {
 try {
   await bidi('session.new', { capabilities: {} });
   await bidi('session.subscribe', { events: ['log.entryAdded'] });
-  await bidi('webExtension.install', { extensionData: { type: 'path', path: fileURLToPath(new URL('./build/extension', import.meta.url)) } });
+  await bidi('webExtension.install', { extensionData: { type: 'path', path: fileURLToPath(new URL(live ? '../extension' : './build/extension', import.meta.url)) } });
   const t = (await bidi('browsingContext.create', { type: 'tab' })).context;
   const at = (hash) => run(t, `(location.hash = ${JSON.stringify(hash)}, 1)`);
   const open = (url) => at(`#/open/${encodeURIComponent(url)}`);
   const reader = `({ pages: document.querySelectorAll('.page').length, ready: document.querySelectorAll('.page.ready').length })`;
 
+  if (live) {
+    await bidi('browsingContext.navigate', { context: t, url: 'https://robertocantore126.github.io/tanko/', wait: 'complete' });
+    is('the published website finds the extension', await run(t, `!!window.tankoWeb?.extension`), true);
+  } else {
   await bidi('browsingContext.navigate', { context: t, url: 'http://localhost:5281/other/', wait: 'complete' });
   await open('http://127.0.0.1:5282/open/story/chapter-1/');
   await until(t, `!!document.querySelector('.failed h1')`);
@@ -156,6 +162,7 @@ try {
   is('the page cannot make the extension do other things', await run(t, `Promise.all([window.tankoGitHub('github', { path: '/user/repos', method: 'GET' }), window.tankoGitHub('visit', { url: 'file:///C:/' }), window.tankoGitHub('run', { name: 'constructor', args: [] })].map((p) => p.then(() => 'done', (e) => e.message)))`),
     ['Not allowed.', 'Only web addresses can be opened.', 'The site could not be reached.']);
 
+  }
   let n = 0;
   for (const u of sites) {
     const began = Date.now();
