@@ -1,0 +1,21 @@
+{
+  "manifest_version": 2,
+  "name": "Tanko",
+  "version": "1.0",
+  "description": "Lets the Tanko manga reader open reading sites in your own browser.",
+  "icons": { "48": "icon.svg", "96": "icon.svg" },
+  "browser_action": { "default_title": "Open Tanko", "default_icon": "icon.svg" },
+  "permissions": ["<all_urls>", "tabs", "webNavigation", "webRequest", "webRequestBlocking", "cookies", "storage"],
+  "background": { "page": "background.html" },
+  "content_scripts": [
+    { "matches": ["https://robertocantore126.github.io/tanko/*"], "js": ["bridge.js"], "run_at": "document_start" }
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "tanko@robertocantore126.github.io",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": { "required": ["browsingActivity", "authenticationInfo"] }
+    },
+    "gecko_android": { "strict_min_version": "142.0" }
+  }
+}
